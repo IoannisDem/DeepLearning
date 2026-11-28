@@ -23,7 +23,7 @@ class TimeEmbedding(nn.Module):
         # based on paper: Attention is all you need
         half_dim = dim // 2
         ith = torch.arange(half_dim, dtype=torch.float32)
-        log_f = torch.log(10000) * ((2 * ith) / dim)
+        log_f = torch.log(torch.tensor(10000.0)) * ((2 * ith) / dim)
         return torch.exp(-log_f)
 
 

@@ -5,6 +5,7 @@ from torch.utils.data import DataLoader
 from torchvision import datasets
 from torchvision.transforms import v2
 from loss_fn import CFGLoss
+from model.unet import UNet
 
 
 def train(model, loader, loss_fn, optimizer, device, epoch, conditioning_prob=0.2):
@@ -62,7 +63,7 @@ def main():
     num_epochs = 20
     conditioning_prob = 0.2
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = UNet(channel_dims=(3, 64, 128, 256)).to(device)
+    model = UNet(in_channels=3, channels=(64, 128, 256)).to(device)
     optimizer = optim.Adam(model.parameters(), lr=1e-4)
     loss_fn = CFGLoss().to(device)
 
