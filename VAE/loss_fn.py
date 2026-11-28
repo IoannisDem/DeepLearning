@@ -16,4 +16,3 @@ class VAELossMSE(nn.Module):
         num_pixels = x.shape[-1] * x.shape[-2]
         kl_loss = _kl_loss(z_mean, z_log_var) / num_pixels
         return reconstruction_loss + kl_weight * kl_loss, reconstruction_loss, kl_loss
-

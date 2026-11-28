@@ -6,6 +6,7 @@ from torchvision import datasets
 from torchvision.transforms import v2
 from loss_fn import CFGLoss
 
+
 def train(model, loader, loss_fn, optimizer, device, epoch, conditioning_prob=0.2):
     model.train()
     total_loss = 0
@@ -14,7 +15,7 @@ def train(model, loader, loss_fn, optimizer, device, epoch, conditioning_prob=0.
         t = torch.rand(x.shape[0], 1, 1, 1, device=device)
         eps = torch.randn_like(x)
 
-        x_noisy = (t*x) + ((1-t) * eps)
+        x_noisy = (t * x) + ((1 - t) * eps)
         y_mask = torch.rand(y.shape[0]) < conditioning_prob
         y[y_mask] = 10
         y = y.to(device)
@@ -29,7 +30,7 @@ def train(model, loader, loss_fn, optimizer, device, epoch, conditioning_prob=0.
             print(f"Epoch {epoch}, Batch {batch}, Loss {loss.item()}")
 
         total_loss += loss.item()
-    
+
     epoch_loss = total_loss / len(loader)
     print(f"Epoch {epoch}, Loss {epoch_loss}")
 
@@ -45,7 +46,7 @@ def validate(model, loader, loss_fn, device, epoch):
             t = torch.rand(x.shape[0], 1, 1, 1, device=device)
             eps = torch.randn_like(x)
 
-            x_noisy = (t*x) + ((1-t) * eps)
+            x_noisy = (t * x) + ((1 - t) * eps)
             u_observed = model(x_noisy, t, y)
             loss = loss_fn(x, eps, u_observed)
             total_loss += loss.item()
@@ -54,6 +55,7 @@ def validate(model, loader, loss_fn, device, epoch):
 
     epoch_loss = total_loss / len(loader)
     print(f"Epoch {epoch}, Loss {epoch_loss}")
+
 
 def main():
     batch_size = 32
@@ -96,7 +98,6 @@ def main():
     for epoch in range(num_epochs):
         train(model, train_loader, loss_fn, optimizer, device, epoch, conditioning_prob)
         validate(model, test_loader, loss_fn, device, epoch)
-
 
 
 if __name__ == "__main__":

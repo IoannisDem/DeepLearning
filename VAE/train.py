@@ -58,9 +58,7 @@ def validation_loop(model, dataloader, loss_fn, device, step, epoch, kl_weight):
         x = x.to(device)
         with torch.no_grad():
             x_reconstructed, z_mean, z_log_var = model(x, sample=False)
-            loss, mse, kl = loss_fn(
-                x, x_reconstructed, z_mean, z_log_var, kl_weight
-            )
+            loss, mse, kl = loss_fn(x, x_reconstructed, z_mean, z_log_var, kl_weight)
             total_loss += loss.item()
             total_mse += mse.item()
             total_kl += kl.item()
@@ -126,7 +124,9 @@ def main():
     )
     test_loader = DataLoader(test_data, batch_size=batch_size, shuffle=False)
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=1e-5)
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=learning_rate, weight_decay=1e-5
+    )
     criterion = loss_fn.VAELossMSE()
 
     wandb.init(
@@ -150,9 +150,7 @@ def main():
         step = train_loop(
             model, train_loader, criterion, optimizer, device, step, kl_weight, epoch
         )
-        validation_loop(
-            model, test_loader, criterion, device, step, epoch, kl_weight
-        )
+        validation_loop(model, test_loader, criterion, device, step, epoch, kl_weight)
         torch.save(model.state_dict(), checkpoint_dir / f"vae_epoch_{epoch}.pt")
     wandb.finish()
 

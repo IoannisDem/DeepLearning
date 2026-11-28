@@ -5,6 +5,7 @@ from torch.utils.data import DataLoader
 from torchvision import datasets
 from torchvision.transforms import v2
 
+
 def main():
     batch_size = 32
 
@@ -25,6 +26,7 @@ def main():
 
     x, y = next(iter(train_loader))
     print("Done")
+
 
 if __name__ == "__main__":
     main()
