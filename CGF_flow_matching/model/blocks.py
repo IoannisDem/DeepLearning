@@ -1,3 +1,4 @@
+from turtle import forward
 import torch
 import torch.nn as nn
 
@@ -19,3 +20,13 @@ class TimeEmbedding(nn.Module):
         ith = torch.arange(half_dim, dtype=torch.float32)
         log_f = torch.log(10000) * ((2*ith)/dim)
         return torch.exp(-log_f)
+
+
+class ClassEmbedding(nn.Module):
+    def __init__(self, num_classes: int, embed_dim: int):
+        super().__init__()
+        num_classes_with_null = num_classes + 1
+        self._embed_layer = nn.Embedding(num_classes_with_null, embed_dim)
+    
+    def forward(self, x):
+        return self._embed_layer(x)
