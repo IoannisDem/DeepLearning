@@ -84,8 +84,8 @@ def _sample_grid(model, loader, device, n=4):
     originals = originals[:n].to(device)
     labels = labels[:n].to(device)
     generated = torch.cat([generate_image(model, int(label)) for label in labels])
-    comparison = torch.cat([originals, generated.clamp(-1, 1)])
-    comparison = (comparison + 1) / 2
+    comparison = torch.cat([originals, generated])
+    comparison = (comparison.clamp(-1, 1) + 1) / 2
     return make_grid(comparison.cpu(), nrow=n)
 
 
@@ -113,7 +113,7 @@ def validate(model, loader, loss_fn, device, epoch, step):
 
     grid = _sample_grid(model, loader, device)
     step += 1
-    wandb.log({"grid": wandb.Image(grid)}, step=step)
+    wandb.log({"grid": wandb.Image(grid * 255)}, step=step)
 
     epoch_loss = total_loss / len(loader)
     print(f"Epoch {epoch}, Loss {epoch_loss}")
