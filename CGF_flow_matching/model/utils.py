@@ -3,6 +3,7 @@ import torch.nn as nn
 
 
 def group_count(channels: int, max_groups: int = 8) -> int:
+    # simple design used for this experiment
     groups = min(max_groups, channels)
     return groups
 

@@ -1,6 +1,4 @@
-from turtle import forward
 import torch
-from torch.autograd import forward_ad
 import torch.nn as nn
 from model import utils
 
