@@ -27,7 +27,9 @@ class LossDetails:
     type_: Literal["train", "validation"]
 
 
-def train(model, loader, loss_fn, optimizer, device, epoch, step, conditioning_prob=0.2):
+def train(
+    model, loader, loss_fn, optimizer, device, epoch, step, conditioning_prob=0.2
+):
     model.train()
     total_loss = 0
     last_loss = 0.0

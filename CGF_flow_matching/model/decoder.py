@@ -29,7 +29,9 @@ class Decoder(nn.Module):
             for in_ch, out_ch in zip(incoming, outgoing)
         )
 
-    def forward(self, x: torch.Tensor, skips: list[torch.Tensor], embedding: torch.Tensor):
+    def forward(
+        self, x: torch.Tensor, skips: list[torch.Tensor], embedding: torch.Tensor
+    ):
         for block, skip in zip(self.blocks, reversed(skips)):
             x = block(x, skip, embedding)
         return x

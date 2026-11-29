@@ -12,13 +12,9 @@ class Bottleneck(nn.Module):
     ):
         super().__init__()
 
-        self._resblock1 = ResBlock(
-            channels, channels, embedding_dim
-        )
+        self._resblock1 = ResBlock(channels, channels, embedding_dim)
 
-        self._resblock2 = ResBlock(
-            channels, channels, embedding_dim
-        )
+        self._resblock2 = ResBlock(channels, channels, embedding_dim)
 
     def forward(self, x: torch.Tensor, embedding: torch.Tensor):
 
