@@ -4,24 +4,28 @@ from model import utils
 
 
 class TimeEmbedding(nn.Module):
-    def __init__(self, dim: int):
+    def __init__(self, dim: int, max_period: int = 10000, time_scale: float = 1000.0):
         super().__init__()
-
+        self.time_scale = time_scale
         self.register_buffer(
-            "_omega_component", self._get_frequency_component(dim)
-        )  # [D//2]
+            "_omega_component", self._get_frequency_component(dim, max_period)
+        )
+        self.mlp = nn.Sequential(
+            nn.Linear(dim, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
+        )
 
-    def forward(self, t: torch.Tensor):
-        t = t.view(-1, 1)
+    def forward(self, t: torch.Tensor) -> torch.Tensor:
+        t = t.view(-1, 1) * self.time_scale
         t_omega = t * self._omega_component
         emb = torch.cat([torch.sin(t_omega), torch.cos(t_omega)], dim=1)
-        return emb  # BxD
+        return self.mlp(emb)
 
-    def _get_frequency_component(self, dim: int):
-        # based on paper: Attention is all you need
+    def _get_frequency_component(self, dim: int, max_period: int):
         half_dim = dim // 2
         ith = torch.arange(half_dim, dtype=torch.float32)
-        log_f = torch.log(torch.tensor(10000.0)) * ((2 * ith) / dim)
+        log_f = torch.log(torch.tensor(float(max_period))) * (ith / half_dim)
         return torch.exp(-log_f)
 
 

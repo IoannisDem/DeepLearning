@@ -15,6 +15,25 @@ from model.unet import UNet
 
 
 @dataclasses.dataclass
+class Config:
+    batch_size: int = 32
+    num_epochs: int = 20
+    conditioning_prob: float = 0.2
+    learning_rate: float = 1e-4
+    in_channels: int = 3
+    channels: tuple[int, ...] = (64, 128, 256)
+    num_classes: int = 10
+    null_class: int = 10
+    guidance_scale: float = 3.0
+    sample_steps: int = 50
+    recon_times: tuple[float, ...] = (0.0, 0.1, 0.3, 0.5)
+    grid_n: int = 4
+    grid_scale: int = 8
+    optimizer: str = "adam"
+    dataset: str = "CIFAR10"
+
+
+@dataclasses.dataclass
 class LossMetric:
     round_: int
     value: float
@@ -27,9 +46,7 @@ class LossDetails:
     type_: Literal["train", "validation"]
 
 
-def train(
-    model, loader, loss_fn, optimizer, device, epoch, step, conditioning_prob=0.2
-):
+def train(model, loader, loss_fn, optimizer, device, epoch, step, config: Config):
     model.train()
     total_loss = 0
     last_loss = 0.0
@@ -40,8 +57,8 @@ def train(
 
         x_noisy = (t * x) + ((1 - t) * eps)
         y = y.to(device).clone()
-        drop_mask = torch.rand(y.shape[0], device=device) < conditioning_prob
-        y[drop_mask] = 10
+        drop_mask = torch.rand(y.shape[0], device=device) < config.conditioning_prob
+        y[drop_mask] = config.null_class
 
         optimizer.zero_grad()
         u_observed = model(x_noisy, t, y)
@@ -66,30 +83,77 @@ def train(
     )
 
 
-@torch.no_grad()
-def generate_image(model, label, steps=50):
-    device = next(model.parameters()).device
-    y = torch.tensor([label], device=device)
-    x = torch.randn(1, 3, 32, 32, device=device)
-    dt = 1.0 / steps
+def _velocity(model, x, t, y, null_class, guidance_scale=1.0):
+    v_cond = model(x, t, y)
+    if guidance_scale == 1.0:
+        return v_cond
+    y_uncond = torch.full_like(y, null_class)
+    v_uncond = model(x, t, y_uncond)
+    return v_uncond + guidance_scale * (v_cond - v_uncond)
+
+
+def _integrate(model, x, y, t_start, steps, null_class, guidance_scale=1.0):
+    if steps <= 0:
+        return x
+    dt = (1.0 - t_start) / steps
     for i in range(steps):
-        t = torch.full((1, 1, 1, 1), i * dt, device=device)
-        x = x + dt * model(x, t, y)
+        t = torch.full(
+            (x.shape[0], 1, 1, 1), t_start + i * dt, device=x.device, dtype=x.dtype
+        )
+        x = x + dt * _velocity(model, x, t, y, null_class, guidance_scale)
     return x
 
 
 @torch.no_grad()
-def _sample_grid(model, loader, device, n=4):
+def reconstruct_images(model, x, y, t_start, config: Config):
+    x_t = t_start * x + (1.0 - t_start) * torch.randn_like(x)
+    n_steps = int(round(config.sample_steps * (1.0 - t_start)))
+    return _integrate(model, x_t, y, t_start, n_steps, config.null_class)
+
+
+@torch.no_grad()
+def generate_images(model, device, config: Config):
+    n = config.grid_n
+    y = torch.randint(0, config.num_classes, (n,), device=device)
+    x = torch.randn(n, 3, 32, 32, device=device)
+    return _integrate(
+        model, x, y, 0.0, config.sample_steps, config.null_class, config.guidance_scale
+    )
+
+
+def _to_grid(images, nrow, scale):
+    images = (images.clamp(-1, 1) + 1) / 2
+    grid = make_grid(images.cpu(), nrow=nrow)
+    return torch.nn.functional.interpolate(
+        grid.unsqueeze(0), scale_factor=scale, mode="bilinear", align_corners=False
+    ).squeeze(0)
+
+
+@torch.no_grad()
+def log_eval_images(model, loader, device, step, config: Config):
+    n = config.grid_n
     originals, labels = next(iter(loader))
     originals = originals[:n].to(device)
     labels = labels[:n].to(device)
-    generated = torch.cat([generate_image(model, int(label)) for label in labels])
-    comparison = torch.cat([originals, generated])
-    comparison = (comparison.clamp(-1, 1) + 1) / 2
-    return make_grid(comparison.cpu(), nrow=n)
+
+    rows = [originals]
+    for t_start in config.recon_times:
+        rows.append(reconstruct_images(model, originals, labels, t_start, config))
+    rows.append(generate_images(model, device, config))
+
+    recon_caption = " / ".join(str(t) for t in config.recon_times)
+    wandb.log(
+        {
+            "grid": wandb.Image(
+                _to_grid(torch.cat(rows), n, config.grid_scale) * 255,
+                caption=f"rows: orig, recon t={recon_caption}, CFG samples",
+            )
+        },
+        step=step,
+    )
 
 
-def validate(model, loader, loss_fn, device, epoch, step):
+def validate(model, loader, loss_fn, device, epoch, step, config: Config):
     model.eval()
     total_loss = 0
     last_loss = 0.0
@@ -111,9 +175,8 @@ def validate(model, loader, loss_fn, device, epoch, step):
                 print(f"Epoch {epoch}, Batch {batch}, Loss {last_loss}")
                 wandb.log({"val/loss": last_loss, "epoch": epoch}, step=step)
 
-    grid = _sample_grid(model, loader, device)
     step += 1
-    wandb.log({"grid": wandb.Image(grid * 255)}, step=step)
+    log_eval_images(model, loader, device, step, config)
 
     epoch_loss = total_loss / len(loader)
     print(f"Epoch {epoch}, Loss {epoch_loss}")
@@ -129,14 +192,14 @@ def main():
     if not os.environ.get("WANDB_API_KEY"):
         raise RuntimeError("Set WANDB_API_KEY in the repo .env file.")
 
-    batch_size = 32
-    num_epochs = 20
-    conditioning_prob = 0.2
-    learning_rate = 1e-4
-    channels = (64, 128, 256)
+    config = Config()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = UNet(in_channels=3, channels=channels).to(device)
-    optimizer = optim.Adam(model.parameters(), lr=learning_rate)
+    model = UNet(
+        in_channels=config.in_channels,
+        channels=config.channels,
+        num_classes=config.num_classes,
+    ).to(device)
+    optimizer = optim.Adam(model.parameters(), lr=config.learning_rate)
     loss_fn = FlowMatchingLoss().to(device)
 
     train_data = datasets.CIFAR10(
@@ -152,7 +215,7 @@ def main():
             ]
         ),
     )
-    train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
+    train_loader = DataLoader(train_data, batch_size=config.batch_size, shuffle=True)
 
     test_data = datasets.CIFAR10(
         root="data",
@@ -166,21 +229,9 @@ def main():
             ]
         ),
     )
-    test_loader = DataLoader(test_data, batch_size=batch_size, shuffle=False)
+    test_loader = DataLoader(test_data, batch_size=config.batch_size, shuffle=False)
 
-    wandb.init(
-        project="cfg-flow-matching",
-        config={
-            "in_channels": 3,
-            "channels": channels,
-            "batch_size": batch_size,
-            "learning_rate": learning_rate,
-            "epochs": num_epochs,
-            "conditioning_prob": conditioning_prob,
-            "optimizer": "adam",
-            "dataset": "CIFAR10",
-        },
-    )
+    wandb.init(project="cfg-flow-matching", config=dataclasses.asdict(config))
     wandb.define_metric("epoch")
     wandb.define_metric("loss/*", step_metric="epoch")
 
@@ -188,7 +239,7 @@ def main():
     epochs = []
     train_losses = []
     val_losses = []
-    for epoch in range(num_epochs):
+    for epoch in range(config.num_epochs):
         train_details = train(
             model,
             train_loader,
@@ -197,10 +248,16 @@ def main():
             device,
             epoch,
             step,
-            conditioning_prob,
+            config,
         )
         val_details = validate(
-            model, test_loader, loss_fn, device, epoch, train_details.step.round_
+            model,
+            test_loader,
+            loss_fn,
+            device,
+            epoch,
+            train_details.step.round_,
+            config,
         )
         epochs.append(train_details.epoch.round_)
         train_losses.append(train_details.epoch.value)
